@@ -1,0 +1,4 @@
+dag_id,airflow_run_id,start_msk,version,prepare,evaluate,validate,publish,state,mlflow_run_id
+course_support,manual__2026-12-21T10:01:50.562361+00:00,2026-12-21 13:01:50,candidate,success,success,success,success,success,83596a1138d643779f5f22070a65c402
+course_support,manual__2026-12-21T10:04:04.300986+00:00,2026-12-21 13:04:04,control,success,success,failed,upstream_failed,failed,7f45ef1455084a808b727f06bfb47ca5
+course_support,manual__2026-12-21T10:05:27.672246+00:00,2026-12-21 13:05:27,candidate,success,success,success,success,success,4e441efeea98474d8a1f334545518aaa

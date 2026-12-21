@@ -1,0 +1,8 @@
+{"time": "2026-12-21T10:30:54.933193+00:00", "request_id": "8c5a5f861bd44e45a04b24203fc5cfb5", "path": "/health", "status": 200, "version": "candidate-v3", "label": null, "chars": null, "ms": 1.585}
+{"time": "2026-12-21T10:30:58.402872+00:00", "request_id": "92eeefaae90f4f2bb3f79777f04e352c", "path": "/version", "status": 200, "version": "candidate-v3", "label": null, "chars": null, "ms": 1.978}
+{"time": "2026-12-21T10:31:05.475962+00:00", "request_id": "786b71f9308c408cbaad802bed527e85", "path": "/predict", "status": 200, "version": "candidate-v3", "label": "refund", "chars": 27, "ms": 6.374}
+{"time": "2026-12-21T10:31:23.574648+00:00", "request_id": "1662205d47354a2eb8ba0ecf737847f3", "path": "/predict", "status": 200, "version": "candidate-v3", "label": "certificate", "chars": 47, "ms": 3.086}
+{"time": "2026-12-21T10:31:34.423458+00:00", "request_id": "631f97e13868458c89e16e94d18f969e", "path": "/predict", "status": 422, "version": "candidate-v3", "label": null, "chars": null, "ms": 1.425}
+{"time": "2026-12-21T10:33:53.095193+00:00", "request_id": "be2d6990e72341f683ae8cd436266797", "path": "/health", "status": 200, "version": "baseline-v1", "label": null, "chars": null, "ms": 2.109}
+{"time": "2026-12-21T10:34:35.787637+00:00", "request_id": "8dd2f0b7257e438d8177a236ff206e33", "path": "/version", "status": 200, "version": "baseline-v1", "label": null, "chars": null, "ms": 1.991}
+{"time": "2026-12-21T10:34:47.247054+00:00", "request_id": "970fde77c8ff49178d706283ff28faeb", "path": "/predict", "status": 200, "version": "baseline-v1", "label": "refund", "chars": 47, "ms": 2.241}

@@ -1,0 +1,21 @@
+id,category,text,expected,baseline,candidate,control
+E01,normal,Как мне вернуть оплату за обучение?,refund,refund,refund,certificate
+E02,normal,Подскажите сроки возврата средств на карту,refund,refund,refund,certificate
+E03,edge,Заказ A-107 оплачен. Хочу вернуть деньги,refund,refund,refund,certificate
+E04,edge,Вернёте мне уплаченную сумму?,refund,refund,refund,certificate
+E05,normal,Мне так и не выдали сертификат,certificate,certificate,certificate,certificate
+E06,normal,Как скачать документ о прохождении курса?,certificate,certificate,certificate,certificate
+E07,edge,"Прошёл 80 процентов, уже можно за сертификатом?",certificate,refund,certificate,certificate
+E08,edge,"Оплатил курс, а диплома до сих пор нет",certificate,refund,order_status,certificate
+E09,normal,Проверьте статус заказа A-112,order_status,order_status,order_status,certificate
+E10,normal,Где посмотреть список моих покупок?,order_status,order_status,order_status,certificate
+E11,normal,"Подскажите, оплата прошла?",order_status,order_status,order_status,certificate
+E12,edge,Я уже записан на SQL или ещё нет?,order_status,order_status,order_status,certificate
+E13,normal,Сколько часов в неделю занимает курс Linux?,course_info,course_info,course_info,certificate
+E14,normal,Когда начинаются занятия по SQL?,course_info,course_info,course_info,certificate
+E15,edge,Для Python с нуля нужен опыт?,course_info,course_info,course_info,certificate
+E16,normal,Есть ли у вас промокод на скидку?,other,other,other,certificate
+E17,normal,Хочу сменить пароль от аккаунта,other,other,other,certificate
+E18,edge,"Привет, как там погода?",other,other,other,certificate
+E19,invalid,   ,invalid,invalid,invalid,invalid
+E20,invalid,,invalid,invalid,invalid,invalid
