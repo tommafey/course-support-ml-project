@@ -1,0 +1,9 @@
+.venv*/
+.airflow/
+.env
+__pycache__/
+.pytest_cache/
+.DS_Store
+build/
+mlruns/
+mlflow.db*

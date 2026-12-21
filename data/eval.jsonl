@@ -1,0 +1,20 @@
+{"id":"E01","category":"normal","text":"Как мне вернуть оплату за обучение?","expected":"refund"}
+{"id":"E02","category":"normal","text":"Подскажите сроки возврата средств на карту","expected":"refund"}
+{"id":"E03","category":"edge","text":"Заказ A-107 оплачен. Хочу вернуть деньги","expected":"refund"}
+{"id":"E04","category":"edge","text":"Вернёте мне уплаченную сумму?","expected":"refund"}
+{"id":"E05","category":"normal","text":"Мне так и не выдали сертификат","expected":"certificate"}
+{"id":"E06","category":"normal","text":"Как скачать документ о прохождении курса?","expected":"certificate"}
+{"id":"E07","category":"edge","text":"Прошёл 80 процентов, уже можно за сертификатом?","expected":"certificate"}
+{"id":"E08","category":"edge","text":"Оплатил курс, а диплома до сих пор нет","expected":"certificate"}
+{"id":"E09","category":"normal","text":"Проверьте статус заказа A-112","expected":"order_status"}
+{"id":"E10","category":"normal","text":"Где посмотреть список моих покупок?","expected":"order_status"}
+{"id":"E11","category":"normal","text":"Подскажите, оплата прошла?","expected":"order_status"}
+{"id":"E12","category":"edge","text":"Я уже записан на SQL или ещё нет?","expected":"order_status"}
+{"id":"E13","category":"normal","text":"Сколько часов в неделю занимает курс Linux?","expected":"course_info"}
+{"id":"E14","category":"normal","text":"Когда начинаются занятия по SQL?","expected":"course_info"}
+{"id":"E15","category":"edge","text":"Для Python с нуля нужен опыт?","expected":"course_info"}
+{"id":"E16","category":"normal","text":"Есть ли у вас промокод на скидку?","expected":"other"}
+{"id":"E17","category":"normal","text":"Хочу сменить пароль от аккаунта","expected":"other"}
+{"id":"E18","category":"edge","text":"Привет, как там погода?","expected":"other"}
+{"id":"E19","category":"invalid","text":"   ","expected":"invalid"}
+{"id":"E20","category":"invalid","text":null,"expected":"invalid"}

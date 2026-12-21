@@ -1,0 +1,5 @@
+*
+!requirements-api.txt
+!app.py
+!inputs.py
+!build/releases/*.joblib
