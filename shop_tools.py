@@ -92,7 +92,8 @@ def check_refund(email: str, order_id: str) -> dict:
 
 
 def create_refund(
-    email: str, order_id: str, *, confirmed: bool = False, reason: str = "По просьбе покупателя"
+    email: str, order_id: str, *, confirmed: bool = False,
+    reason: str = "По просьбе покупателя", expected_amount: int | None = None,
 ) -> dict:
     """После подтверждения возвращает ровно ту сумму, которую заплатил покупатель."""
     with _database(write=confirmed is True) as db:
@@ -104,6 +105,8 @@ def create_refund(
         result = {"order_id": order["id"], "amount": terms["amount"]}
         if confirmed is not True:
             return {"status": "confirmation_required", **result}
+        if expected_amount is not None and terms["amount"] != expected_amount:
+            return {"status": "denied", "reason": "Сумма изменилась. Запросите возврат заново."}
 
         db.execute(
             "INSERT INTO refunds (order_id, amount, created_at, reason) VALUES (?, ?, ?, ?)",
