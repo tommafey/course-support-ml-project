@@ -15,6 +15,31 @@ uv pip install -r requirements-agent.txt
 
 Команда `.venv/bin/python check_api.py` отправляет один короткий платный запрос в GPT-6 Luna и показывает ответ и расход токенов.
 
+## База магазина
+
+В [shop](shop/) лежат исходные данные, правила и описания курсов. По условию магазина сегодня 15 декабря 2026 года. Чтобы создать локальную базу при первом запуске, выполните из корня проекта
+
+```bash
+mkdir -p build
+sqlite3 -bail build/shop.db < shop/shop.sql
+```
+
+В [shop_tools.py](shop_tools.py) функция `get_orders` находит заказы по email. Для остальных действий нужны и email, и номер заказа. `get_order_details` показывает детали, а `check_refund` проверяет возможность возврата и рассчитывает сумму с учётом скидки.
+
+`create_refund` и `create_certificate` изменяют базу только при явном `confirmed=True`. До подтверждения для доступной операции они возвращают `confirmation_required`. Заказ и условия проверяются повторно при записи.
+
+Пример проверки возврата без изменения базы
+
+```bash
+.venv/bin/python -c "from shop_tools import check_refund; print(check_refund('anna.belova@example.com', 'A-107'))"
+```
+
+Тесты используют временные базы и работают без ключа OpenAI на Python 3.11.
+
+```bash
+.venv/bin/python -m unittest discover -s tests -p 'test_shop_tools.py' -v
+```
+
 ---
 
 ## Жизненный цикл ML. Классификация обращений покупателей онлайн-курсов
