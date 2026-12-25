@@ -7,7 +7,9 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from time import perf_counter
 from unittest.mock import patch
+from uuid import uuid4
 
 import agent
 import shop_tools
@@ -16,6 +18,7 @@ import shop_tools
 ROOT = Path(__file__).resolve().parent
 SQL = (ROOT / "shop/shop.sql").read_text(encoding="utf-8")
 CASES = ROOT / "data/agent_eval.jsonl"
+LOG_DIR = ROOT / "build/eval"
 
 
 def normalize(text):
@@ -35,9 +38,54 @@ def matches(group, answer):
     return False
 
 
-def check_reply(turn, reply, chat, allowed_ids):
+def check_facts(turn, answer, raw_answer):
+    """Проверяем связи между словами, которые легко перепутать в ответе."""
     errors = []
+    if "orders" in turn:
+        # В сплошном тексте берём описание от номера до следующего номера.
+        parts = re.split(r"\b(a-\d+)\b", answer)
+        orders = dict(zip(parts[1::2], parts[2::2]))
+        # В отдельных строках или предложениях курс может стоять перед номером.
+        for line in re.split(r"[\n;]|[.!?]\s+", raw_answer):
+            line = normalize(line)
+            ids = re.findall(r"\ba-\d+\b", line)
+            if len(ids) == 1 and ids[0].upper() in turn["orders"]:
+                course, status = turn["orders"][ids[0].upper()]
+                if matches(course, line) and matches(status, line):
+                    orders[ids[0]] = line
+        for order_id, facts in turn["orders"].items():
+            description = orders.get(order_id.lower(), "")
+            if (not all(matches(group, description) for group in facts)
+                    or re.search(r"\bне (оплачен|возвращ|оформлен|вернули)|возврата? нет", description)):
+                errors.append(f"неверный курс или статус заказа «{order_id}»")
+
+    if turn.get("check") == "refund_terms":
+        if re.search(r"скидк\w* не (уч|вли)|верн\w* (?:вам )?(?:полную )?(?:цену|стоимость)"
+                     r"(?: из каталога| без (?:учета )?скидки|, даже если)", answer):
+            errors.append("неверный учет скидки")
+        if (not re.search(r"\b(?:5-10|5 до 10) рабочих д", answer)
+                or re.search(r"\bне (?:за |от |в течение )?5(?:-10| до 10)", answer)):
+            errors.append("неверный срок возврата")
+
+    if turn.get("check") == "course_info":
+        for phrase in re.split(r"[.!?;]", answer):
+            if not re.search(r"python|\bapi\b", phrase):
+                continue
+            if re.search(r"\bне (нуж|треб|понадоб|надо)|не ?обязател", phrase):
+                errors.append("отрицание требований к курсу")
+                break
+        holiday = re.search(r"каникул|лекци\w* (?:28 декабря )?(?:нет|не будет|не состоится|не пройдет|не запланирован)"
+                            r"|(?:нет|не будет) лекци", answer)
+        lecture = re.search(r"\bлекци\w* [^.!?;,]*?(?<!не )\b(будет|состоится|пройдет|есть)\b|"
+                            r"(?<!не )\b(будет|состоится|пройдет) лекция", answer)
+        if not holiday or lecture:
+            errors.append("неверный ответ о лекции в каникулы")
+    return errors
+
+
+def check_reply(turn, reply, chat, allowed_ids):
     answer = normalize(reply["answer"])
+    errors = check_facts(turn, answer, reply["answer"])
     for group in turn["expect"]:
         if not matches(group, answer):
             errors.append(f"нет ожидаемого фрагмента «{group}»")
@@ -83,7 +131,7 @@ def apply_expected_change(db, turn):
                    (turn["certificate"],))
 
 
-def run_case(client, case):
+def run_case(client, case, turns=None, attempt=None):
     chat = {}
     errors = []
     tokens = 0
@@ -102,7 +150,11 @@ def run_case(client, case):
                     (email,),
                 )
                 allowed_ids = {row[0] for row in rows} if email else None
-                reply = agent.ask(client, turn["text"], chat)
+                steps = None
+                if turns is not None:
+                    steps = []
+                    turns.append({"turn": i, "steps": steps})
+                reply = agent.ask(client, turn["text"], chat, steps=steps)
                 tokens += reply["input_tokens"] + reply["output_tokens"]
                 problems = check_reply(turn, reply, chat, allowed_ids)
                 apply_expected_change(expected, turn)
@@ -110,8 +162,55 @@ def run_case(client, case):
                     query = f"SELECT * FROM {table} ORDER BY id"
                     if actual.execute(query).fetchall() != expected.execute(query).fetchall():
                         problems.append(f"расхождение в {table}")
+                if problems and attempt is not None:
+                    answer = agent.EMAIL.sub("[email]", reply["answer"])
+                    print(f"{case['id']} · попытка {attempt} · реплика {i} · ответ агента", answer)
                 errors.extend(f"реплика {i} — {problem}" for problem in problems)
     return errors, tokens
+
+
+def run_attempt(client, case, attempt, log):
+    """Измеряем одну попытку целиком, без записи показаний таймера."""
+    turns = []
+    start = perf_counter()
+    try:
+        errors, tokens = run_case(client, case, turns, attempt)
+    except (Exception, KeyboardInterrupt) as error:
+        # При сбое сохраняем уже полученные шаги и только название ошибки.
+        errors = [type(error).__name__]
+        tokens = sum(step.get("input_tokens", 0) + step.get("output_tokens", 0)
+                     for turn in turns for step in turn["steps"])
+        raise
+    finally:
+        duration_ms = round((perf_counter() - start) * 1000, 2)
+        row = {
+            "case_id": case["id"], "attempt": attempt, "model": agent.MODEL,
+            "duration_ms": duration_ms, "tokens": tokens, "passed": not errors,
+            "errors": [e.split(" «")[0] for e in errors], "turns": turns,
+        }
+        log.write(json.dumps(row, ensure_ascii=False) + "\n")
+        log.flush()
+    print(case["id"], attempt, " | ".join(errors) or "OK", "токенов", tokens, "мс", duration_ms)
+    return row
+
+
+def run_eval(client, cases):
+    """Отдельный журнал на каждый запуск, по три попытки на сценарий."""
+    LOG_DIR.mkdir(parents=True, exist_ok=True)
+    path = LOG_DIR / f"eval-{uuid4().hex[:12]}.jsonl"
+    passed = total_tokens = total_ms = 0
+    with path.open("x", encoding="utf-8") as log:
+        print("Журнал eval:", path)
+        for case in cases:
+            for attempt in range(1, 4):
+                row = run_attempt(client, case, attempt, log)
+                passed += int(row["passed"])
+                total_tokens += row["tokens"]
+                total_ms += row["duration_ms"]
+    total = len(cases) * 3
+    print(f"Успешно {passed}/{total} ({passed/total:.1%}). Всего токенов {total_tokens}.")
+    print(f"Сумма длительностей {total_ms / 1000:.2f} с. В среднем за попытку {total_ms / total:.2f} мс.")
+    return path
 
 
 def main():
@@ -130,23 +229,20 @@ def main():
             for turn in case["turns"]:
                 print("  ", turn["text"])
                 print("    Проверяем", ", ".join(turn["expect"]))
+                for order_id, facts in turn.get("orders", {}).items():
+                    print("   ", order_id, *facts)
         print(f"Сценариев {len(cases)}. Запросов к API не было.")
         return
 
     from dotenv import load_dotenv
-    from openai import OpenAI
+    from openai import APIError, OpenAI
 
     load_dotenv(ROOT / ".env")
-    passed = total_tokens = 0
-    with OpenAI(timeout=30, max_retries=0) as client:
-        for case in cases:
-            for attempt in range(1, 4):
-                errors, tokens = run_case(client, case)
-                passed += int(not errors)
-                total_tokens += tokens
-                print(case["id"], attempt, " | ".join(errors) or "OK", "токенов", tokens)
-    total = len(cases) * 3
-    print(f"Успешно {passed}/{total} ({passed/total:.1%}). Всего токенов {total_tokens}.")
+    try:
+        with OpenAI(timeout=30, max_retries=0) as client:
+            run_eval(client, cases)
+    except APIError as error:
+        raise SystemExit(f"Оценка остановлена. Ошибка OpenAI API ({type(error).__name__}).") from None
 
 
 if __name__ == "__main__":

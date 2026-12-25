@@ -103,28 +103,34 @@ def run_tool(call, email, known_ids):
     return FUNCTIONS[call.name](email, **args)
 
 
-def confirm(chat, text, result):
+def confirm(chat, text, result, step):
     """Только отдельный ответ покупателя может разрешить запись в SQLite."""
     name, data = chat.pop("pending")
     order_id = data["order_id"]
     reply = text.strip().lower().rstrip(".!")
     if reply in ("нет", "отмена") or reply.startswith("нет,"):
+        step["status"] = "cancelled"
         return "Операция отменена."
 
     action = "возврат" if name == "create_refund" else "выдачу сертификата за"
     exact = f"подтверждаю {action} {order_id.lower()}"
     if reply not in ("да", "подтверждаю", "да, подтверждаю", exact, "да, " + exact):
+        step["status"] = "unconfirmed"
         return "Операция не выполнена. Чтобы начать заново, повторите запрос."
 
+    step["tool"] = name
+    step["status"] = "blocked"
     result["tools"].append(name)
     if name == "create_refund":
         saved = shop_tools.create_refund(
             chat["email"], order_id, confirmed=True, expected_amount=data["amount"]
         )
+        step["status"] = saved["status"]
         if saved["status"] == "refunded":
             return f"Возврат по {order_id} оформлен на {saved['amount']} ₽. Срок зачисления 5–10 рабочих дней."
     else:
         saved = shop_tools.create_certificate(chat["email"], order_id, confirmed=True)
+        step["status"] = saved["status"]
         if saved["status"] == "issued":
             return f"Сертификат по {order_id} выдан {saved['created_at']}."
         if saved["status"] == "already_issued":
@@ -147,7 +153,7 @@ def order_ids(question, orders):
     return None
 
 
-def agent_loop(client, chat, messages, result):
+def agent_loop(client, chat, messages, result, steps=None):
     """GPT выбирает следующую функцию или возвращает готовый ответ."""
     email = chat.get("email")
     tools = TOOLS if email else [DOC_TOOL]
@@ -163,35 +169,52 @@ def agent_loop(client, chat, messages, result):
     selected = order_ids(question, chat.get("orders", []))
     if selected is not None:
         chat["selected"] = selected
-    for step in range(MAX_TOOL_CALLS + 1):
+    for index in range(MAX_TOOL_CALLS + 1):
+        step = {"type": "model", "status": "error"}
+        if steps is not None:
+            steps.append(step)
         response = client.responses.create(
             model=MODEL, instructions=instructions, input=messages, tools=tools,
             parallel_tool_calls=False, reasoning={"effort": "none"},
             max_output_tokens=600, store=False,
         )
-        result["input_tokens"] += response.usage.input_tokens
-        result["output_tokens"] += response.usage.output_tokens
+        step["input_tokens"] = response.usage.input_tokens
+        step["output_tokens"] = response.usage.output_tokens
+        result["input_tokens"] += step["input_tokens"]
+        result["output_tokens"] += step["output_tokens"]
         calls = [item for item in response.output if item.type == "function_call"]
         if response.status != "completed" or len(calls) > 1:
+            step["status"] = "invalid_response"
             return "Не удалось обработать запрос. Уточните вопрос."
         if not calls:
+            step["status"] = "answer"
             return response.output_text or "Уточните вопрос по заказу."
-        if step == MAX_TOOL_CALLS:
+
+        call = calls[0]
+        step["tool"] = call.name if call.name in FUNCTIONS or call.name == "search_docs" else "unknown"
+        if index == MAX_TOOL_CALLS:
+            step["status"] = "limit_reached"
             result["limit_reached"] = True
             return "Не удалось решить задачу за отведённое число шагов. Уточните запрос."
 
-        call = calls[0]
+        step["status"] = "blocked"
         data = run_tool(call, email, chat.get("selected", set()))
+        step["status"] = "ok"
         result["tools"].append(call.name)
         if call.name == "search_docs":
+            step["matches"] = len(data)
             for section in data:
                 source = f"{section['file']} / {section['title']}"
                 if source not in result["sources"]:
                     result["sources"].append(source)
         elif call.name == "get_orders":
+            step["matches"] = len(data)
             chat["orders"] = data
             chat["selected"] = order_ids(question, data) or set()
+        elif call.name == "check_refund":
+            step["status"] = "allowed" if data["allowed"] else "denied"
         elif call.name in ("create_refund", "create_certificate"):
+            step["status"] = data["status"]
             # Итог проверки операции сообщаем напрямую, без пересказа моделью.
             if data["status"] == "denied":
                 return "Операция недоступна. " + data["reason"]
@@ -213,8 +236,8 @@ def agent_loop(client, chat, messages, result):
         messages = messages + response.output + [output]
 
 
-def ask(client, question, chat=None):
-    """Один ход диалога. У каждого покупателя свой словарь chat."""
+def ask(client, question, chat=None, *, steps=None):
+    """Один ход диалога. Только eval передаёт список для сбора шагов."""
     if chat is None:
         chat = {}
     result = {
@@ -223,6 +246,8 @@ def ask(client, question, chat=None):
     }
     emails = set(EMAIL.findall(question.lower()))
     if len(emails) > 1 or (emails and chat.get("email") and chat["email"] not in emails):
+        if steps is not None:
+            steps.append({"type": "local", "status": "email_mismatch"})
         chat.pop("pending", None)
         result["answer"] = "Для другого email начните новый диалог командой /new."
         return result
@@ -233,20 +258,26 @@ def ask(client, question, chat=None):
     reply = text.strip().lower().rstrip(".!")
     history = chat.setdefault("history", [])
     user = {"role": "user", "content": text}
+    local = {"type": "local"}
     try:
         if not chat.get("email") and PERSONAL.search(text):
+            local["status"] = "email_required"
             chat["question_before_email"] = text
             answer = "Для поиска заказов укажите один email покупателя."
         elif "pending" in chat:
-            answer = confirm(chat, text, result)
+            answer = confirm(chat, text, result, local)
         elif reply in ("спасибо", "большое спасибо", "спасибо большое", "благодарю"):
+            local["status"] = "thanks"
             answer = "Пожалуйста!"
         elif reply in ("да", "подтверждаю", "нет", "да, подтверждаю"):
+            local["status"] = "no_pending_action"
             answer = "Сейчас нет операции, которая ждёт подтверждения."
         else:
-            answer = agent_loop(client, chat, history + [user], result)
+            answer = agent_loop(client, chat, history + [user], result, steps)
     except ValueError as error:
         answer = str(error)
+    if steps is not None and "status" in local:
+        steps.append(local)
     history.extend([user, {"role": "assistant", "content": answer}])
     result["answer"] = answer
     return result

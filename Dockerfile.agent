@@ -1,0 +1,16 @@
+FROM python:3.11-slim
+WORKDIR /app
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+
+COPY requirements-agent.txt .
+RUN pip install --no-cache-dir -r requirements-agent.txt
+
+COPY agent.py rag.py shop_tools.py ./
+COPY shop/shop.sql shop/courses.md shop/rules.md shop/
+RUN mkdir build && chmod 0555 shop && chmod 0444 *.py shop/* && \
+    python -c "import sqlite3; sqlite3.connect('shop.db').executescript(open('shop/shop.sql', encoding='utf-8').read())"
+
+# При каждом запуске создаём рабочую копию магазина в памяти контейнера.
+USER 10001:10001
+ENTRYPOINT ["sh", "-c", "cp shop.db build/shop.db && exec \"$@\"", "agent"]
+CMD ["python", "agent.py"]

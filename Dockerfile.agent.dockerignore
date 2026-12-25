@@ -1,0 +1,8 @@
+*
+!requirements-agent.txt
+!agent.py
+!rag.py
+!shop_tools.py
+!shop/courses.md
+!shop/rules.md
+!shop/shop.sql
