@@ -107,6 +107,38 @@ class AgentTest(unittest.TestCase):
         self.assertTrue(refund["allowed"])
         self.assertEqual(refund["amount"], 7920)
 
+    def test_single_refund_denial_keeps_the_reason(self):
+        for email, number, reason in [
+            ("nikita.sokolov@example.com", "A-119", "до 1 декабря"),
+            (ANNA, "A-106", "30%"),
+            (ANNA, "A-109", "отменён"),
+        ]:
+            with self.subTest(order=number):
+                self.client.responses.create.reset_mock()
+                reply = self.ask(f"{email} Можно вернуть деньги за {number}?",
+                                 tool_call("check_refund", order_id=number))
+                self.assertIn(reason, reply["answer"])
+                self.client.responses.create.assert_called_once()
+
+    def test_refund_denial_does_not_stop_other_orders(self):
+        reply = self.ask(f"{ANNA} Проверь возврат за A-106 и A-107",
+                         tool_call("check_refund", order_id="A-106"),
+                         tool_call("check_refund", order_id="A-107"))
+        self.assertEqual(reply["tools"], ["check_refund", "check_refund"])
+        messages = self.client.responses.create.call_args.kwargs["input"]
+        self.assertFalse(json.loads(messages[2]["output"])["allowed"])
+        self.assertTrue(json.loads(messages[4]["output"])["allowed"])
+
+    def test_shop_limits_are_present_even_if_search_is_empty(self):
+        with patch("agent.search_docs", return_value=[]):
+            reply = self.ask(f"{ANNA} Измени владельца A-107 и сделай скидку",
+                             tool_call("search_docs", query="смена владельца"))
+        self.assertEqual(reply["sources"], [])
+        for request in self.client.responses.create.call_args_list:
+            instructions = request.kwargs["instructions"]
+            self.assertIn("Не меняем цену", instructions)
+            self.assertIn("Не переносим курс на другого покупателя", instructions)
+
     def test_other_customer(self):
         result = self.ask(f"{ANNA}, статус A-102", tool_call("get_order_details", order_id="A-102"))
         self.assertEqual(result["answer"], "Заказ не найден для этого email.")
